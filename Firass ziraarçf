@@ -1,0 +1,2035 @@
+هيكل المشروع
+src/
+├── main.tsx
+├── App.tsx
+├── index.css
+├── vite-env.d.ts
+├── types/
+│   └── accounting.ts
+├── lib/
+│   └── supabase.ts
+├── utils/
+│   ├── format.ts
+│   ├── deviceFingerprint.ts
+│   ├── mobileFeatures.ts
+│   ├── translations.ts
+│   └── pdfExport.ts
+├── store/
+│   ├── useLanguageStore.ts
+│   ├── useAuthStore.ts
+│   └── useAccountingStore.ts
+└── components/
+    ├── ui/
+    │   ├── ConfirmDialog.tsx
+    │   └── LanguageSwitcher.tsx
+    └── accounting/
+        ├── Dashboard.tsx
+        ├── TransactionForm.tsx
+        ├── DailyWageForm.tsx
+        ├── PaymentForm.tsx
+        ├── DailyActivityForm.tsx
+        ├── TreatmentForm.tsx
+        ├── HistoryLog.tsx
+        ├── AdminPanel.tsx
+        └── AuthScreen.tsx
+
+
+
+1️⃣ src/main.tsx
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./index.css";
+import App from "./App.tsx";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
+
+
+
+2️⃣ src/index.css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-gray-50 text-gray-900;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media print {
+  nav, header, .no-print, button {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    padding: 0 !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .bg-white {
+    border: none !important;
+    box-shadow: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+:root {
+  --color-primary: #15803d;
+  --color-secondary: #065f46;
+  --color-accent: #f97316;
+}
+
+
+
+3️⃣ src/vite-env.d.ts
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/// <reference types="vite/client" />
+
+// some global object injected by platform
+declare global {
+  interface Window {
+    aiSdk?: Record<string, any>;
+    ywConfig?: Record<string, any>;
+    ywSdk?: Record<string, any>;
+  }
+}
+
+export {};
+
+
+
+4️⃣ src/types/accounting.ts
+export interface Transaction {
+  id: string;
+  userId: string;
+  date: string;
+  productName: string;
+  price: number;
+  weight: number;
+  commissionPercent: number;
+  partnerPercent: number;
+  totalRevenue: number;
+  commissionShare: number;
+  partnerShare: number;
+  employerShare: number;
+  description?: string;
+}
+
+export interface DailyWage {
+  id: string;
+  userId: string;
+  date: string;
+  productName: string;
+  daysCount: number;
+  pricePerDay: number;
+  total: number;
+  addToPartner: boolean;
+  payer: 'none' | 'employer' | 'partner';
+  note?: string;
+}
+
+export interface Payment {
+  id: string;
+  userId: string;
+  date: string;
+  amount: number;
+  type: 'income' | 'expense';
+  method: 'cash' | 'bank';
+  payer: 'none' | 'employer' | 'partner';
+  note?: string;
+}
+
+export interface DailyActivity {
+  id: string;
+  userId: string;
+  date: string;
+  description: string;
+  note?: string;
+}
+
+export interface Treatment {
+  id: string;
+  userId: string;
+  date: string;
+  treatmentType: string;
+  treatmentSpray: string;
+  note?: string;
+}
+
+export interface AccountingSettings {
+  commissionPercent: number;
+  partnerPercent: number;
+}
+
+export interface AccountingState {
+  transactions: Transaction[];
+  dailyWages: DailyWage[];
+  payments: Payment[];
+  dailyActivities: DailyActivity[];
+  treatments: Treatment[];
+  settings: AccountingSettings;
+  loading: boolean;
+  fetchData: () => Promise<void>;
+  updateSettings: (s: Partial<AccountingSettings>) => void;
+  addTransaction: (t: Omit<Transaction, 'id' | 'totalRevenue' | 'commissionShare' | 'partnerShare' | 'employerShare'>) => Promise<void>;
+  addDailyWage: (w: Omit<DailyWage, 'id' | 'total'>) => Promise<void>;
+  addPayment: (p: Omit<Payment, 'id'>) => Promise<void>;
+  addDailyActivity: (a: Omit<DailyActivity, 'id'>) => Promise<void>;
+  addTreatment: (t: Omit<Treatment, 'id'>) => Promise<void>;
+  deleteTransaction: (id: string) => Promise<void>;
+  deleteDailyWage: (id: string) => Promise<void>;
+  deletePayment: (id: string) => Promise<void>;
+  deleteDailyActivity: (id: string) => Promise<void>;
+  deleteTreatment: (id: string) => Promise<void>;
+  toggleDailyWagePartner: (id: string) => Promise<void>;
+  updateDailyWagePayer: (id: string, payer: 'none' | 'employer' | 'partner') => Promise<void>;
+  toggleAllWagesPartner: (addToPartner: boolean) => Promise<void>;
+  applyWagesToAll: (addToPartner: boolean) => Promise<void>;
+  applyPayerToAll: (payer: 'none' | 'employer' | 'partner') => Promise<void>;
+  updatePaymentPayer: (id: string, payer: 'none' | 'employer' | 'partner') => Promise<void>;
+  applyPaymentPayerToAll: (payer: 'none' | 'employer' | 'partner') => Promise<void>;
+  applyIncomePaymentPayerToAll: (payer: 'none' | 'employer' | 'partner') => Promise<void>;
+}
+
+
+
+5️⃣ src/lib/supabase.ts
+import { createClient } from '@supabase/supabase-js';
+
+const supabaseUrl = 'https://cylkuvfdwjadveeeavdz.supabase.co';
+const supabaseAnonKey = 'sb_publishable_U1anEGiqajgd6RmkTOw-sQ_GfbvvejV';
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+/**
+ * SQL to create all required tables in Supabase SQL Editor:
+ * 
+ * -- 1. Users table
+ * CREATE TABLE IF NOT EXISTS public.users (
+ *   id TEXT PRIMARY KEY,
+ *   username TEXT UNIQUE NOT NULL,
+ *   password TEXT NOT NULL,
+ *   "displayName" TEXT NOT NULL,
+ *   "isActive" BOOLEAN DEFAULT true,
+ *   "createdAt" TEXT NOT NULL,
+ *   "isOwner" BOOLEAN DEFAULT false,
+ *   device_id TEXT DEFAULT NULL,
+ *   device_name TEXT DEFAULT NULL
+ * );
+ * 
+ * -- 2. Transactions table
+ * CREATE TABLE IF NOT EXISTS public.transactions (
+ *   id TEXT PRIMARY KEY,
+ *   "userId" TEXT NOT NULL,
+ *   date TEXT NOT NULL,
+ *   "productName" TEXT NOT NULL,
+ *   price NUMERIC NOT NULL,
+ *   weight NUMERIC NOT NULL,
+ *   "commissionPercent" NUMERIC NOT NULL,
+ *   "partnerPercent" NUMERIC NOT NULL,
+ *   "totalRevenue" NUMERIC NOT NULL,
+ *   "commissionShare" NUMERIC NOT NULL,
+ *   "partnerShare" NUMERIC NOT NULL,
+ *   "employerShare" NUMERIC NOT NULL,
+ *   description TEXT
+ * );
+ * 
+ * -- 3. Daily Wages table
+ * CREATE TABLE IF NOT EXISTS public.daily_wages (
+ *   id TEXT PRIMARY KEY,
+ *   "userId" TEXT NOT NULL,
+ *   date TEXT NOT NULL,
+ *   "productName" TEXT NOT NULL,
+ *   "daysCount" NUMERIC NOT NULL,
+ *   "pricePerDay" NUMERIC NOT NULL,
+ *   total NUMERIC NOT NULL,
+ *   "addToPartner" BOOLEAN DEFAULT false,
+ *   payer TEXT DEFAULT 'none',
+ *   note TEXT
+ * );
+ * 
+ * -- 4. Payments table
+ * CREATE TABLE IF NOT EXISTS public.payments (
+ *   id TEXT PRIMARY KEY,
+ *   "userId" TEXT NOT NULL,
+ *   date TEXT NOT NULL,
+ *   amount NUMERIC NOT NULL,
+ *   type TEXT NOT NULL,
+ *   method TEXT NOT NULL,
+ *   payer TEXT DEFAULT 'none',
+ *   note TEXT
+ * );
+ * 
+ * -- 5. Daily Activities table
+ * CREATE TABLE IF NOT EXISTS public.daily_activities (
+ *   id TEXT PRIMARY KEY,
+ *   "userId" TEXT NOT NULL,
+ *   date TEXT NOT NULL,
+ *   description TEXT NOT NULL,
+ *   note TEXT
+ * );
+ * 
+ * -- 6. Treatments table
+ * CREATE TABLE IF NOT EXISTS public.treatments (
+ *   id TEXT PRIMARY KEY,
+ *   "userId" TEXT NOT NULL,
+ *   date TEXT NOT NULL,
+ *   "treatmentType" TEXT NOT NULL,
+ *   "treatmentSpray" TEXT NOT NULL,
+ *   note TEXT
+ * );
+ * 
+ * -- Enable RLS (Row Level Security) - optional but recommended
+ * ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ * ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
+ * ALTER TABLE public.daily_wages ENABLE ROW LEVEL SECURITY;
+ * ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ * ALTER TABLE public.daily_activities ENABLE ROW LEVEL SECURITY;
+ * ALTER TABLE public.treatments ENABLE ROW LEVEL SECURITY;
+ * 
+ * -- Create policies to allow all operations (for simplicity)
+ * CREATE POLICY "Allow all on users" ON public.users FOR ALL USING (true) WITH CHECK (true);
+ * CREATE POLICY "Allow all on transactions" ON public.transactions FOR ALL USING (true) WITH CHECK (true);
+ * CREATE POLICY "Allow all on daily_wages" ON public.daily_wages FOR ALL USING (true) WITH CHECK (true);
+ * CREATE POLICY "Allow all on payments" ON public.payments FOR ALL USING (true) WITH CHECK (true);
+ * CREATE POLICY "Allow all on daily_activities" ON public.daily_activities FOR ALL USING (true) WITH CHECK (true);
+ * CREATE POLICY "Allow all on treatments" ON public.treatments FOR ALL USING (true) WITH CHECK (true);
+ */
+
+
+
+6️⃣ src/utils/format.ts
+export const formatTL = (num: number, locale: string = 'en'): string => {
+  const formatted = num.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} TL`;
+};
+
+export const formatNumber = (num: number, locale: string = 'en'): string => {
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+};
+
+export const getTodayDate = (): string => {
+  return new Date().toISOString().split('T')[0];
+};
+
+export const formatDate = (dateStr: string, locale: string = 'en'): string => {
+  const date = new Date(dateStr);
+  try {
+    return date.toLocaleDateString(locale === 'ar' ? 'ar' : locale === 'tr' ? 'tr-TR' : 'en-US', {
+      year: 'numeric', month: 'long', day: 'numeric'
+    });
+  } catch {
+    const day = date.getDate().toString().padStart(2, '0');
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+};
+
+
+
+7️⃣ src/utils/deviceFingerprint.ts
+/**
+ * Device fingerprinting utility for device-lock feature.
+ * Generates a unique identifier based on browser characteristics.
+ */
+
+// Simple hash function for strings
+function hashString(str: string): string {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash; // Convert to 32-bit integer
+  }
+  return Math.abs(hash).toString(36);
+}
+
+/**
+ * Generate a device fingerprint based on browser characteristics.
+ * This creates a semi-unique ID for the current device/browser combination.
+ */
+export function getDeviceFingerprint(): string {
+  const components: string[] = [];
+
+  // User agent
+  components.push(navigator.userAgent || 'unknown-ua');
+
+  // Screen properties
+  components.push(`${screen.width}x${screen.height}`);
+  components.push(`${screen.colorDepth}`);
+  components.push(`${screen.pixelDepth}`);
+
+  // Timezone
+  components.push(Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown-tz');
+
+  // Language
+  components.push(navigator.language || 'unknown-lang');
+
+  // Platform
+  components.push(navigator.platform || 'unknown-platform');
+
+  // Hardware concurrency (CPU cores)
+  components.push(`${navigator.hardwareConcurrency || 0}`);
+
+  // Device memory (if available)
+  components.push(`${(navigator as any).deviceMemory || 0}`);
+
+  // Max touch points
+  components.push(`${navigator.maxTouchPoints || 0}`);
+
+  // Canvas fingerprint (basic)
+  try {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.textBaseline = 'top';
+      ctx.font = '14px Arial';
+      ctx.fillText('device-fingerprint', 2, 2);
+      components.push(canvas.toDataURL().substring(0, 50));
+    }
+  } catch {
+    components.push('no-canvas');
+  }
+
+  // WebGL renderer
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl');
+    if (gl) {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      if (debugInfo) {
+        components.push(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL));
+      }
+    }
+  } catch {
+    components.push('no-webgl');
+  }
+
+  // Combine all components and hash
+  const raw = components.join('|||');
+  const hash = hashString(raw);
+
+  // Add a secondary hash for better distribution
+  const secondaryHash = hashString(raw.split('').reverse().join(''));
+
+  return `dev_${hash}_${secondaryHash}`;
+}
+
+/**
+ * Store device fingerprint in localStorage for consistency.
+ * Returns the stored fingerprint or generates a new one.
+ */
+export function getStoredDeviceId(): string {
+  const STORAGE_KEY = 'ortak_device_id';
+  
+  let deviceId = localStorage.getItem(STORAGE_KEY);
+  if (!deviceId) {
+    deviceId = getDeviceFingerprint();
+    localStorage.setItem(STORAGE_KEY, deviceId);
+  }
+  
+  return deviceId;
+}
+
+/**
+ * Check if the current device matches the stored device ID for a user.
+ */
+export function isDeviceAllowed(userDeviceId: string | null | undefined): boolean {
+  if (!userDeviceId) return true; // No device lock set = allowed
+  
+  const currentDeviceId = getStoredDeviceId();
+  return currentDeviceId === userDeviceId;
+}
+
+/**
+ * Reset the stored device ID (for testing or device change).
+ */
+export function resetDeviceId(): void {
+  localStorage.removeItem('ortak_device_id');
+}
+
+
+
+8️⃣ src/utils/mobileFeatures.ts
+/**
+ * Mobile device features for WebView and web environments
+ */
+
+export const isInWebView = () => !!(window as any).inAppWebview;
+
+export const callNative = (type: string, data?: any): Promise<any> => {
+  return new Promise((resolve, reject) => {
+    if (!isInWebView()) {
+      reject(new Error("Not in WebView"));
+      return;
+    }
+
+    const requestId = `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+    (window as any)._nativeCallbacks = (window as any)._nativeCallbacks || {};
+    (window as any)._nativeCallbacks[requestId] = { resolve, reject };
+
+    (window as any).inAppWebview.postMessage(
+      JSON.stringify({ type, data, requestId })
+    );
+
+    setTimeout(() => {
+      if ((window as any)._nativeCallbacks[requestId]) {
+        delete (window as any)._nativeCallbacks[requestId];
+        reject(new Error("Native call timeout"));
+      }
+    }, 3000);
+  });
+};
+
+if (typeof window !== "undefined") {
+  (window as any).handleNativeResponse = (response: {
+    requestId: string;
+    success: boolean;
+    data?: any;
+    error?: string;
+  }) => {
+    const callback = (window as any)._nativeCallbacks?.[response.requestId];
+    if (callback) {
+      if (response.success) {
+        callback.resolve(response.data);
+      } else {
+        callback.reject(new Error(response.error || "Native call failed"));
+      }
+      delete (window as any)._nativeCallbacks[response.requestId];
+    }
+  };
+}
+
+export const capturePhoto = (videoElement: HTMLVideoElement): string => {
+  const canvas = document.createElement("canvas");
+  canvas.width = videoElement.videoWidth;
+  canvas.height = videoElement.videoHeight;
+  const ctx = canvas.getContext("2d");
+  ctx?.drawImage(videoElement, 0, 0);
+  return canvas.toDataURL("image/jpeg", 0.8);
+};
+
+export const saveImageToDevice = async (
+  dataURL: string,
+  filename = "photo.jpg"
+): Promise<boolean> => {
+  if (isInWebView()) {
+    try {
+      await callNative("saveImageToGallery", { dataURL, filename });
+      return true;
+    } catch (error) {
+      console.warn("Native gallery save failed, falling back to download:", error);
+    }
+  }
+
+  try {
+    const link = document.createElement("a");
+    link.download = filename;
+    link.href = dataURL;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  } catch (error) {
+    console.error("Failed to save image:", error);
+    return false;
+  }
+};
+
+export const vibrate = (pattern: number | number[] = 100) => {
+  if (isInWebView()) {
+    callNative("vibrate", { pattern });
+    return;
+  }
+  if ("vibrate" in navigator) {
+    navigator.vibrate(pattern);
+  }
+};
+
+export const hapticFeedback = (
+  type: "light" | "medium" | "heavy" = "medium"
+) => {
+  if (isInWebView()) {
+    callNative("hapticFeedback", { type });
+  }
+};
+
+
+
+9️⃣ src/store/useLanguageStore.ts
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { Language, getTranslation, Translations } from '../utils/translations';
+
+interface LanguageState {
+  language: Language;
+  setLanguage: (lang: Language) => void;
+  t: (key: keyof Translations) => string;
+}
+
+export const useLanguageStore = create<LanguageState>()(
+  persist(
+    (set, get) => ({
+      language: 'ar',
+      setLanguage: (lang: Language) => set({ language: lang }),
+      t: (key: keyof Translations) => getTranslation(get().language, key),
+    }),
+    { name: 'language-storage' }
+  )
+);
+
+
+
+🔟 src/store/useAuthStore.ts
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { supabase } from '../lib/supabase';
+import { getStoredDeviceId, isDeviceAllowed } from '../utils/deviceFingerprint';
+
+export interface User {
+  id: string;
+  username: string;
+  password: string;
+  displayName: string;
+  isActive: boolean;
+  createdAt: string;
+  isOwner?: boolean;
+  device_id?: string;
+  device_name?: string;
+}
+
+interface AuthState {
+  users: User[];
+  currentUser: User | null;
+  isLoggedIn: boolean;
+  loading: boolean;
+  fetchUsers: () => Promise<void>;
+  login: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  logout: () => void;
+  addUser: (username: string, password: string, displayName: string) => Promise<{ success: boolean; error?: string }>;
+  deleteUser: (id: string) => Promise<void>;
+  permanentDeleteUser: (id: string) => Promise<void>;
+  restoreUser: (id: string) => Promise<void>;
+  updateUserPassword: (id: string, newPassword: string) => Promise<void>;
+  getActiveUsersCount: () => number;
+  getDeletedUsersCount: () => number;
+  isOwner: () => boolean;
+  resetDeviceLock: (userId: string) => Promise<void>;
+}
+
+const OWNER_PASSWORD = '631311';
+const OWNER_USERNAME = 'fkrg1212';
+const OWNER_NAME = 'فراس حسن';
+
+const initializeOwner = (users: User[]): User[] => {
+  const ownerExists = users.some(u => u.isOwner);
+  if (!ownerExists) {
+    return [
+      {
+        id: 'owner-001', username: OWNER_USERNAME, password: OWNER_PASSWORD,
+        displayName: OWNER_NAME, isActive: true, createdAt: new Date().toISOString(), isOwner: true,
+      },
+      ...users,
+    ];
+  }
+  return users.map(u => u.isOwner ? { ...u, username: OWNER_USERNAME, password: OWNER_PASSWORD, displayName: OWNER_NAME } : u);
+};
+
+export const useAuthStore = create<AuthState>()(
+  persist(
+    (set, get) => ({
+      users: initializeOwner([]),
+      currentUser: null,
+      isLoggedIn: false,
+      loading: false,
+
+      fetchUsers: async () => {
+        try {
+          set({ loading: true });
+          const currentUsers = get().users;
+          const { data, error } = await supabase.from('users').select('*');
+          
+          if (!error && data && Array.isArray(data) && data.length > 0) {
+            const supabaseUsers = data as User[];
+            const localOnlyUsers = currentUsers.filter(
+              local => !supabaseUsers.some(sb => sb.id === local.id) && !local.isOwner
+            );
+            set({ users: initializeOwner([...supabaseUsers, ...localOnlyUsers]) });
+          } else {
+            console.warn('fetchUsers: Supabase unavailable or empty, using local users');
+            set({ users: initializeOwner(currentUsers) });
+          }
+        } catch (e) {
+          console.error('fetchUsers exception:', e);
+          set({ users: initializeOwner(get().users) });
+        } finally {
+          set({ loading: false });
+        }
+      },
+
+      login: async (username: string, password: string) => {
+        const { users } = get();
+        const user = users.find(u => u.username === username && u.password === password && u.isActive);
+        if (!user) return { success: false, error: 'wrong_credentials' };
+
+        const currentDeviceId = getStoredDeviceId();
+        
+        if (user.device_id) {
+          if (user.device_id !== currentDeviceId) {
+            return { success: false, error: 'device_mismatch' };
+          }
+        } else {
+          const deviceName = `${navigator.platform}`;
+          
+          set({ 
+            users: users.map(u => u.id === user.id ? { 
+              ...u, 
+              device_id: currentDeviceId,
+              device_name: deviceName 
+            } : u) 
+          });
+
+          try {
+            await supabase.from('users').update({ 
+              device_id: currentDeviceId,
+              device_name: deviceName 
+            }).eq('id', user.id);
+          } catch (e) {
+            console.warn('Device lock sync failed, saved locally');
+          }
+
+          user.device_id = currentDeviceId;
+          user.device_name = deviceName;
+        }
+
+        set({ currentUser: user, isLoggedIn: true }); 
+        return { success: true };
+      },
+
+      logout: () => { set({ currentUser: null, isLoggedIn: false }); },
+
+      addUser: async (username: string, password: string, displayName: string): Promise<{ success: boolean; error?: string }> => {
+        try {
+          const { users } = get();
+          if (users.some(u => u.username === username)) {
+            return { success: false, error: 'exists' };
+          }
+          
+          const newUser: User = { 
+            id: crypto.randomUUID(), 
+            username, 
+            password, 
+            displayName, 
+            isActive: true, 
+            createdAt: new Date().toISOString() 
+          };
+
+          try {
+            const { error } = await supabase.from('users').insert([newUser]);
+            if (error) {
+              console.warn('Supabase insert failed, saving locally:', error.message);
+              set({ users: [...users, newUser] });
+              return { success: true };
+            }
+          } catch (e) {
+            console.warn('Supabase unavailable, saving locally');
+          }
+
+          set({ users: [...users, newUser] });
+          return { success: true };
+        } catch (e: any) {
+          console.error('addUser exception:', e);
+          return { success: false, error: e?.message || 'unknown_error' };
+        }
+      },
+
+      deleteUser: async (id: string) => {
+        const { users } = get();
+        const user = users.find(u => u.id === id);
+        if (user?.isOwner) return;
+
+        set({ users: users.map(u => u.id === id ? { ...u, isActive: false } : u) });
+
+        try {
+          await supabase.from('users').update({ isActive: false }).eq('id', id);
+        } catch (e) {
+          console.warn('Supabase delete failed, local only');
+        }
+      },
+
+      permanentDeleteUser: async (id: string) => {
+        const { users } = get();
+        const user = users.find(u => u.id === id);
+        if (user?.isOwner) return;
+
+        set({ users: users.filter(u => u.id !== id) });
+
+        try {
+          await supabase.from('users').delete().eq('id', id);
+        } catch (e) {
+          console.warn('Supabase permanent delete failed, local only');
+        }
+      },
+
+      restoreUser: async (id: string) => {
+        set({ users: get().users.map(u => u.id === id ? { ...u, isActive: true } : u) });
+
+        try {
+          await supabase.from('users').update({ isActive: true }).eq('id', id);
+        } catch (e) {
+          console.warn('Supabase restore failed, local only');
+        }
+      },
+
+      updateUserPassword: async (id: string, newPassword: string) => {
+        set({ users: get().users.map(u => u.id === id ? { ...u, password: newPassword } : u) });
+
+        try {
+          await supabase.from('users').update({ password: newPassword }).eq('id', id);
+        } catch (e) {
+          console.warn('Supabase password update failed, local only');
+        }
+      },
+
+      getActiveUsersCount: () => get().users.filter(u => u.isActive && !u.isOwner).length,
+      getDeletedUsersCount: () => get().users.filter(u => !u.isActive && !u.isOwner).length,
+      isOwner: () => get().currentUser?.isOwner === true,
+
+      resetDeviceLock: async (userId: string) => {
+        set({ 
+          users: get().users.map(u => u.id === userId ? { 
+            ...u, 
+            device_id: undefined,
+            device_name: undefined 
+          } : u) 
+        });
+
+        try {
+          await supabase.from('users').update({ 
+            device_id: null,
+            device_name: null 
+          }).eq('id', userId);
+        } catch (e) {
+          console.warn('Device lock reset sync failed, saved locally');
+        }
+      },
+    }),
+    { 
+      name: 'auth-storage',
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state.users = initializeOwner(state.users);
+          state.fetchUsers();
+        }
+      }
+    }
+  )
+);
+
+
+
+1️⃣1️⃣ src/store/useAccountingStore.ts
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { supabase } from '../lib/supabase';
+import { Transaction, DailyWage, Payment, DailyActivity, Treatment, AccountingState } from '../types/accounting';
+import { useAuthStore } from './useAuthStore';
+
+export interface ExtendedAccountingState extends AccountingState {
+  deleteUserData: (userId: string) => Promise<void>;
+}
+
+export const useAccountingStore = create<ExtendedAccountingState>()(
+  persist(
+    (set, get) => ({
+      transactions: [], dailyWages: [], payments: [], dailyActivities: [], treatments: [],
+      settings: { commissionPercent: 10, partnerPercent: 25 },
+      loading: false,
+
+      fetchData: async () => {
+        try {
+          set({ loading: true });
+          const [
+            { data: transactions, error: e1 },
+            { data: dailyWages, error: e2 },
+            { data: payments, error: e3 },
+            { data: dailyActivities, error: e4 },
+            { data: treatments, error: e5 }
+          ] = await Promise.all([
+            supabase.from('transactions').select('*').order('date', { ascending: false }),
+            supabase.from('daily_wages').select('*').order('date', { ascending: false }),
+            supabase.from('payments').select('*').order('date', { ascending: false }),
+            supabase.from('daily_activities').select('*').order('date', { ascending: false }),
+            supabase.from('treatments').select('*').order('date', { ascending: false })
+          ]);
+
+          const hasError = e1 || e2 || e3 || e4 || e5;
+          if (hasError) {
+            console.warn('Some Supabase tables may not exist, using local data');
+          }
+
+          set({
+            transactions: transactions || [],
+            dailyWages: dailyWages || [],
+            payments: payments || [],
+            dailyActivities: dailyActivities || [],
+            treatments: treatments || [],
+            loading: false
+          });
+        } catch (e) {
+          console.warn('Supabase unavailable for fetchData, using local data');
+          set({ loading: false });
+        }
+      },
+
+      updateSettings: (s) => set((state) => ({ settings: { ...state.settings, ...s } })),
+
+      addTransaction: async (t) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+
+        const totalRevenue = t.price * t.weight;
+        const commissionShare = totalRevenue * (t.commissionPercent / 100);
+        const remaining = totalRevenue - commissionShare;
+        const partnerShare = remaining * (t.partnerPercent / 100);
+        const employerShare = remaining - partnerShare;
+
+        const newTransaction: Transaction = { 
+          ...t, 
+          id: crypto.randomUUID(), 
+          userId: currentUser.id, 
+          totalRevenue, 
+          partnerShare, 
+          commissionShare, 
+          employerShare 
+        };
+
+        try {
+          const { error } = await supabase.from('transactions').insert([newTransaction]);
+          if (error) console.warn('Supabase insert failed for transaction:', error.message);
+        } catch (e) {
+          console.warn('Supabase unavailable for transaction');
+        }
+        set((state) => ({ transactions: [newTransaction, ...state.transactions] }));
+      },
+
+      addDailyWage: async (w) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+
+        const newWage: DailyWage = { 
+          ...w, 
+          id: crypto.randomUUID(), 
+          userId: currentUser.id, 
+          total: w.daysCount * w.pricePerDay, 
+          addToPartner: w.addToPartner ?? false, 
+          payer: w.payer || 'none' 
+        };
+
+        try {
+          const { error } = await supabase.from('daily_wages').insert([newWage]);
+          if (error) console.warn('Supabase insert failed for daily_wage:', error.message);
+        } catch (e) {
+          console.warn('Supabase unavailable for daily_wage');
+        }
+        set((state) => ({ dailyWages: [newWage, ...state.dailyWages] }));
+      },
+
+      addPayment: async (p) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+
+        const newPayment: Payment = { 
+          ...p, 
+          id: crypto.randomUUID(), 
+          userId: currentUser.id, 
+          payer: p.payer || 'none' 
+        };
+
+        try {
+          const { error } = await supabase.from('payments').insert([newPayment]);
+          if (error) console.warn('Supabase insert failed for payment:', error.message);
+        } catch (e) {
+          console.warn('Supabase unavailable for payment');
+        }
+        set((state) => ({ payments: [newPayment, ...state.payments] }));
+      },
+
+      addDailyActivity: async (a) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+
+        const newActivity: DailyActivity = { 
+          ...a, 
+          id: crypto.randomUUID(), 
+          userId: currentUser.id 
+        };
+
+        try {
+          const { error } = await supabase.from('daily_activities').insert([newActivity]);
+          if (error) console.warn('Supabase insert failed for daily_activities:', error.message);
+        } catch (e) {
+          console.warn('Supabase unavailable for daily_activity');
+        }
+        set((state) => ({ dailyActivities: [newActivity, ...state.dailyActivities] }));
+      },
+
+      addTreatment: async (t) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+
+        const newTreatment: Treatment = { 
+          ...t, 
+          id: crypto.randomUUID(), 
+          userId: currentUser.id 
+        };
+
+        try {
+          const { error } = await supabase.from('treatments').insert([newTreatment]);
+          if (error) console.warn('Supabase insert failed for treatments:', error.message);
+        } catch (e) {
+          console.warn('Supabase unavailable for treatment');
+        }
+        set((state) => ({ treatments: [newTreatment, ...state.treatments] }));
+      },
+
+      deleteTransaction: async (id) => {
+        set((state) => ({ transactions: state.transactions.filter((t) => t.id !== id) }));
+        try { await supabase.from('transactions').delete().eq('id', id); } catch (e) {}
+      },
+
+      deleteDailyWage: async (id) => {
+        set((state) => ({ dailyWages: state.dailyWages.filter((w) => w.id !== id) }));
+        try { await supabase.from('daily_wages').delete().eq('id', id); } catch (e) {}
+      },
+
+      deletePayment: async (id) => {
+        set((state) => ({ payments: state.payments.filter((p) => p.id !== id) }));
+        try { await supabase.from('payments').delete().eq('id', id); } catch (e) {}
+      },
+
+      deleteDailyActivity: async (id) => {
+        set((state) => ({ dailyActivities: state.dailyActivities.filter((a) => a.id !== id) }));
+        try { await supabase.from('daily_activities').delete().eq('id', id); } catch (e) {}
+      },
+
+      deleteTreatment: async (id) => {
+        set((state) => ({ treatments: state.treatments.filter((t) => t.id !== id) }));
+        try { await supabase.from('treatments').delete().eq('id', id); } catch (e) {}
+      },
+
+      toggleDailyWagePartner: async (id) => {
+        const wage = get().dailyWages.find(w => w.id === id);
+        if (!wage) return;
+        set((state) => ({
+          dailyWages: state.dailyWages.map(w => w.id === id ? { ...w, addToPartner: !w.addToPartner } : w),
+        }));
+        try { await supabase.from('daily_wages').update({ addToPartner: !wage.addToPartner }).eq('id', id); } catch (e) {}
+      },
+
+      updateDailyWagePayer: async (id, payer) => {
+        set((state) => ({
+          dailyWages: state.dailyWages.map(w => w.id === id ? { ...w, payer } : w),
+        }));
+        try { await supabase.from('daily_wages').update({ payer }).eq('id', id); } catch (e) {}
+      },
+
+      toggleAllWagesPartner: async (addToPartner) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+        set((state) => ({
+          dailyWages: state.dailyWages.map(w => w.userId === currentUser.id ? { ...w, addToPartner } : w),
+        }));
+        try { await supabase.from('daily_wages').update({ addToPartner }).eq('userId', currentUser.id); } catch (e) {}
+      },
+
+      applyWagesToAll: async (addToPartner: boolean) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+        set((state) => ({
+          dailyWages: state.dailyWages.map(w => w.userId === currentUser.id ? { ...w, addToPartner } : w),
+        }));
+        try { await supabase.from('daily_wages').update({ addToPartner }).eq('userId', currentUser.id); } catch (e) {}
+      },
+
+      applyPayerToAll: async (payer) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+        set((state) => ({
+          dailyWages: state.dailyWages.map(w => w.userId === currentUser.id ? { ...w, payer } : w),
+        }));
+        try { await supabase.from('daily_wages').update({ payer }).eq('userId', currentUser.id); } catch (e) {}
+      },
+
+      updatePaymentPayer: async (id, payer) => {
+        set((state) => ({
+          payments: state.payments.map(p => p.id === id ? { ...p, payer } : p),
+        }));
+        try { await supabase.from('payments').update({ payer }).eq('id', id); } catch (e) {}
+      },
+
+      applyPaymentPayerToAll: async (payer) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+        set((state) => ({
+          payments: state.payments.map(p => p.userId === currentUser.id && p.type === 'expense' ? { ...p, payer } : p),
+        }));
+        try { await supabase.from('payments').update({ payer }).eq('userId', currentUser.id).eq('type', 'expense'); } catch (e) {}
+      },
+
+      applyIncomePaymentPayerToAll: async (payer) => {
+        const currentUser = useAuthStore.getState().currentUser;
+        if (!currentUser) return;
+        set((state) => ({
+          payments: state.payments.map(p => p.userId === currentUser.id && p.type === 'income' ? { ...p, payer } : p),
+        }));
+        try { await supabase.from('payments').update({ payer }).eq('userId', currentUser.id).eq('type', 'income'); } catch (e) {}
+      },
+
+      deleteUserData: async (userId) => {
+        set((state) => ({
+          transactions: state.transactions.filter(t => t.userId !== userId),
+          dailyWages: state.dailyWages.filter(w => w.userId !== userId),
+          payments: state.payments.filter(p => p.userId !== userId),
+          dailyActivities: state.dailyActivities.filter(a => a.userId !== userId),
+          treatments: state.treatments.filter(t => t.userId !== userId),
+        }));
+        try {
+          await Promise.all([
+            supabase.from('transactions').delete().eq('userId', userId),
+            supabase.from('daily_wages').delete().eq('userId', userId),
+            supabase.from('payments').delete().eq('userId', userId),
+            supabase.from('daily_activities').delete().eq('userId', userId),
+            supabase.from('treatments').delete().eq('userId', userId)
+          ]);
+        } catch (e) {}
+      },
+    }),
+    { 
+      name: 'accounting-storage',
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state.fetchData();
+        }
+      }
+    }
+  )
+);
+
+
+
+1️⃣2️⃣ src/utils/translations.ts
+export type Language = 'ar' | 'en' | 'tr';
+
+export interface Translations {
+  appName: string;
+  install: string;
+  navHome: string;
+  navOrtaq: string;
+  navWages: string;
+  navPayments: string;
+  navHistory: string;
+  navActivities: string;
+  navTreatments: string;
+  dashboardTitle: string;
+  netProfit: string;
+  employerShare: string;
+  team3Dues: string;
+  ortaqSummary: string;
+  totalRevenue: string;
+  totalExpenses: string;
+  ortaqNet: string;
+  employerShareLabel: string;
+  team3ShareLabel: string;
+  wagesSummary: string;
+  team3WagesCount: string;
+  totalWages: string;
+  totalPayments: string;
+  finalNetProfit: string;
+  profitSubtitle: string;
+  addTransaction: string;
+  productName: string;
+  productNamePlaceholder: string;
+  price: string;
+  weight: string;
+  expenses: string;
+  date: string;
+  addBtn: string;
+  recentTransactions: string;
+  noTransactions: string;
+  team3: string;
+  partyShares: string;
+  addWage: string;
+  productNameLabel: string;
+  daysCount: string;
+  pricePerDay: string;
+  notes: string;
+  notesPlaceholder: string;
+  addWageBtn: string;
+  exportReport: string;
+  wageRecord: string;
+  noWages: string;
+  perDay: string;
+  addToPartner: string;
+  addToPartnerHint: string;
+  recordPayment: string;
+  amount: string;
+  paymentMethod: string;
+  cash: string;
+  bank: string;
+  recordBtn: string;
+  paymentRecord: string;
+  noPayments: string;
+  income: string;
+  expense: string;
+  incomeType: string;
+  expenseType: string;
+  historyTitle: string;
+  saleProcess: string;
+  team3Wage: string;
+  paymentReceived: string;
+  paymentSpent: string;
+  noNotes: string;
+  emptyHistory: string;
+  deleteTitle: string;
+  deleteMessage: string;
+  confirmDelete: string;
+  cancel: string;
+  deleteTransactionTitle: string;
+  deleteTransactionMsg: string;
+  deleteWageTitle: string;
+  deleteWageMsg: string;
+  deletePaymentTitle: string;
+  deletePaymentMsg: string;
+  language: string;
+  partnerLabel: string;
+  noDiscount: string;
+  employer: string;
+  partner: string;
+  selectAll: string;
+  deselectAll: string;
+  commission: string;
+  commissionLabel: string;
+  commissionHint: string;
+  remaining: string;
+  deductionDirection: string;
+  loginTitle: string;
+  loginSubtitle: string;
+  username: string;
+  password: string;
+  loginButton: string;
+  dataSafe: string;
+  errorEmptyFields: string;
+  errorWrongCredentials: string;
+  errorDeviceMismatch: string;
+  adminTab: string;
+  owner: string;
+  logout: string;
+  usernameExists: string;
+  passwordChanged: string;
+  usernameForLogin: string;
+  newPassword: string;
+  changePassword: string;
+  addUser: string;
+  deleteUser: string;
+  freezeAccount: string;
+  unfreezeAccount: string;
+  commissionPercent: string;
+  commissionDeducted: string;
+  dashboardReportTitle: string;
+  totalRevenueLabel: string;
+  commissionShareLabel: string;
+  ortaqShareLabel: string;
+  employerSharePdfLabel: string;
+  totalWagesLabel: string;
+  wagesOrtaqLabel: string;
+  wagesEmployerLabel: string;
+  netProfitEmployer: string;
+  totalPaymentsLabel: string;
+  totalExpensesLabel: string;
+  ortaqShareNet: string;
+  employerShareNet: string;
+  wagesDeductedFromPartner: string;
+  wagesDeductedFromEmployer: string;
+  wagesAddedToPartner: string;
+  wagesAddedToEmployer: string;
+  paymentsDeductedFromPartner: string;
+  paymentsDeductedFromEmployer: string;
+  incomePaymentsDeductedFromPartner: string;
+  incomePaymentsDeductedFromEmployer: string;
+  confirmActionMessage: string;
+  activeUsers: string;
+  frozenUsers: string;
+  usersList: string;
+  fullName: string;
+  unlockDevice: string;
+  lockedTo: string;
+  unknownDevice: string;
+  unlockConfirmMsg: string;
+  confirmUnlock: string;
+  deviceUnlocked: string;
+  systemName: string;
+  authorName: string;
+  treatmentType: string;
+  treatmentTypePlaceholder: string;
+  sprayName: string;
+  sprayNamePlaceholder: string;
+  totalIncomePayments: string;
+  totalExpensePayments: string;
+  wagesCount: string;
+  selectIndividual: string;
+  printBtn: string;
+}
+
+export const translations: Record<Language, Translations> = {
+  ar: {
+    appName: 'ORTAK', install: 'تثبيت', navHome: 'الرئيسية', navOrtaq: 'ORTAK',
+    navWages: 'اليوميات', navPayments: 'الدفعات', navHistory: 'السجل',
+    navActivities: 'ماذا عملنا', navTreatments: 'العلاجات', dashboardTitle: 'لوحة التحكم',
+    netProfit: 'صافي الأرباح', employerShare: 'حصة صاحب العمل', team3Dues: 'مستحقات الفريق الثالث',
+    ortaqSummary: 'ملخص ORTAK', totalRevenue: 'إجمالي الإيرادات', totalExpenses: 'إجمالي المصاريف',
+    ortaqNet: 'صافي ORTAK', employerShareLabel: 'حصة صاحب العمل', team3ShareLabel: 'حصة الفريق الثالث',
+    wagesSummary: 'جدول اليوميات', team3WagesCount: 'عدد يوميات ORTAK',
+    totalWages: 'إجمالي اليوميات', totalPayments: 'إجمالي الدفعات',
+    finalNetProfit: 'صافي الربح النهائي', profitSubtitle: 'حصة صاحب العمل − اليوميات',
+    addTransaction: 'إضافة عملية جديدة', productName: 'اسم المنتج اليوم',
+    productNamePlaceholder: 'اسم المنتج...', price: 'السعر (TL)', weight: 'الوزن',
+    expenses: 'المصاريف (%)', date: 'التاريخ', addBtn: 'إضافة العملية',
+    recentTransactions: 'العمليات الأخيرة', noTransactions: 'لا توجد عمليات مسجلة',
+    team3: 'فريق 3', partyShares: 'نسب الاطراف الثلاثة',
+    addWage: 'إضافة يومية للفريق الثالث', productNameLabel: 'اسم المنتج',
+    daysCount: 'عدد اليوميات', pricePerDay: 'سعر اليومية (TL)', notes: 'ملاحظات',
+    notesPlaceholder: 'اختياري...', addWageBtn: 'إضافة اليومية', exportReport: 'تصدير تقرير',
+    wageRecord: 'سجل اليوميات', noWages: 'لا توجد يوميات مسجلة', perDay: 'يوم',
+    addToPartner: 'إضافة لحصة ORTAK', addToPartnerHint: 'إضافة المبلغ لحصة ORTAK بدلاً من صاحب العمل',
+    recordPayment: 'تسجيل حركة مالية', amount: 'المبلغ (TL)', paymentMethod: 'طريقة الدفع',
+    cash: 'كاش', bank: 'بنكي', recordBtn: 'تسجيل', paymentRecord: 'سجل الدفعات',
+    noPayments: 'لا توجد حركات مالية', income: 'استلام', expense: 'صرف',
+    incomeType: 'إدخال', expenseType: 'إخراج', historyTitle: 'سجل العمليات',
+    saleProcess: 'عملية بيع', team3Wage: 'يومية فريق 3', paymentReceived: 'استلام مبلغ',
+    paymentSpent: 'صرف مبلغ', noNotes: 'لا توجد ملاحظات', emptyHistory: 'السجل فارغ حالياً',
+    deleteTitle: 'تأكيد الحذف', deleteMessage: 'هل أنت متأكد من حذف هذا العنصر؟ لا يمكن التراجع عن هذا الإجراء.',
+    confirmDelete: 'تأكيد الحذف', cancel: 'إلغاء',
+    deleteTransactionTitle: 'حذف العملية', deleteTransactionMsg: 'هل أنت متأكد من حذف هذه العملية؟ لا يمكن التراجع عن هذا الإجراء.',
+    deleteWageTitle: 'حذف اليومية', deleteWageMsg: 'هل أنت متأكد من حذف هذه اليومية؟ لا يمكن التراجع عن هذا الإجراء.',
+    deletePaymentTitle: 'حذف الحركة المالية', deletePaymentMsg: 'هل أنت متأكد من حذف هذه الحركة؟ لا يمكن التراجع عن هذا الإجراء.',
+    language: 'اللغة',
+    partnerLabel: 'ORTAK',
+    noDiscount: 'بدون خصم',
+    employer: 'صاحب العمل',
+    partner: 'ORTAK',
+    selectAll: 'تحديد الكل',
+    deselectAll: 'إلغاء تحديد الكل',
+    commission: 'الكمسون',
+    commissionLabel: 'حصة الكمسون',
+    commissionHint: 'الكمسون يُخصم أولاً، والباقي يُقسم على ORTAK وصاحب العمل',
+    remaining: 'باقي',
+    deductionDirection: 'جهة الخصم',
+    loginTitle: 'تسجيل الدخول',
+    loginSubtitle: 'نظام المحاسبة الزراعي الذكي',
+    username: 'اسم المستخدم',
+    password: 'كلمة المرور',
+    loginButton: 'دخول',
+    dataSafe: 'جميع البيانات محفوظة بشكل آمن',
+    errorEmptyFields: 'يرجى إدخال اسم المستخدم وكلمة المرور',
+    errorWrongCredentials: 'اسم المستخدم أو كلمة المرور غير صحيحة',
+    errorDeviceMismatch: 'هذا الحساب مرتبط بجهاز آخر. يرجى التواصل مع المالك لفتح الجهاز.',
+    adminTab: 'الإدارة',
+    owner: 'المالك',
+    logout: 'خروج',
+    usernameExists: 'اسم المستخدم موجود بالفعل',
+    passwordChanged: 'تم تغيير كلمة المرور بنجاح',
+    usernameForLogin: 'اسم المستخدم (للدخول)',
+    newPassword: 'كلمة المرور الجديدة',
+    changePassword: 'تغيير كلمة المرور',
+    addUser: 'إضافة مستخدم',
+    deleteUser: 'حذف المستخدم نهائياً',
+    freezeAccount: 'تجميد الحساب',
+    unfreezeAccount: 'إلغاء التجميد',
+    commissionPercent: 'نسبة الكمسون',
+    commissionDeducted: 'يُخصم الكمسون أولاً، ثم يُقسم الباقي',
+    dashboardReportTitle: 'تقرير لوحة التحكم',
+    totalRevenueLabel: 'إجمالي الإيرادات:',
+    commissionShareLabel: 'حصة الكمسون:',
+    ortaqShareLabel: 'حصة ORTAK:',
+    employerSharePdfLabel: 'حصة صاحب العمل:',
+    totalWagesLabel: 'إجمالي اليوميات:',
+    wagesOrtaqLabel: 'يوميات على ORTAK:',
+    wagesEmployerLabel: 'يوميات على صاحب العمل:',
+    netProfitEmployer: 'صافي الربح (صاحب العمل):',
+    totalPaymentsLabel: 'إجمالي الدفعات:',
+    totalExpensesLabel: 'إجمالي المصروفات:',
+    ortaqShareNet: 'حصة ORTAK (صافي):',
+    employerShareNet: 'حصة صاحب العمل (صافي):',
+    wagesDeductedFromPartner: 'خصم من ORTAK (أجور):',
+    wagesDeductedFromEmployer: 'خصم من صاحب العمل (أجور):',
+    wagesAddedToPartner: 'إضافة لـ ORTAK (أجور):',
+    wagesAddedToEmployer: 'إضافة لصاحب العمل (أجور):',
+    paymentsDeductedFromPartner: 'خصم من ORTAK (صرف):',
+    paymentsDeductedFromEmployer: 'خصم من صاحب العمل (صرف):',
+    incomePaymentsDeductedFromPartner: 'خصم من ORTAK (استلام):',
+    incomePaymentsDeductedFromEmployer: 'خصم من صاحب العمل (استلام):',
+    confirmActionMessage: 'هل أنت متأكد من هذا الإجراء؟',
+    activeUsers: 'المستخدمين النشطين',
+    frozenUsers: 'المستخدمين المجمدين',
+    usersList: 'قائمة المستخدمين',
+    fullName: 'الاسم الكامل',
+    unlockDevice: 'فتح الجهاز',
+    lockedTo: 'مقفل على:',
+    unknownDevice: 'جهاز مجهول',
+    unlockConfirmMsg: 'سيتمكن المستخدم من الدخول من أي جهاز عند الدخول التالي.',
+    confirmUnlock: 'تأكيد فتح القفل',
+    deviceUnlocked: 'تم فتح قفل الجهاز',
+    systemName: 'نظام المحاسبة الزراعي الذكي',
+    authorName: 'Firas Hassan',
+    treatmentType: 'نوع العلاج',
+    treatmentTypePlaceholder: 'مثلاً: سماد، مبيد...',
+    sprayName: 'اسم الدواء / الرشة',
+    sprayNamePlaceholder: 'اسم المادة...',
+    totalIncomePayments: 'إجمالي الاستلام',
+    totalExpensePayments: 'إجمالي الصرف',
+    wagesCount: 'عدد اليوميات',
+    selectIndividual: 'تحديد الفردي',
+    printBtn: 'طباعة',
+  },
+  en: {
+    appName: 'ORTAK', install: 'Install', navHome: 'Home', navOrtaq: 'ORTAK',
+    navWages: 'Wages', navPayments: 'Payments', navHistory: 'History',
+    navActivities: 'Activities', navTreatments: 'Treatments', dashboardTitle: 'Dashboard',
+    netProfit: 'Net Profit', employerShare: "Employer's Share", team3Dues: 'Team 3 Dues',
+    ortaqSummary: 'ORTAK Summary', totalRevenue: 'Total Revenue', totalExpenses: 'Total Expenses',
+    ortaqNet: 'ORTAK Net', employerShareLabel: "Employer's Share", team3ShareLabel: 'Team 3 Share',
+    wagesSummary: 'Wages Summary', team3WagesCount: 'ORTAK Wages Count',
+    totalWages: 'Total Wages', totalPayments: 'Total Payments',
+    finalNetProfit: 'Final Net Profit', profitSubtitle: "Employer's Share − Wages",
+    addTransaction: 'Add New Transaction', productName: "Today's Product Name",
+    productNamePlaceholder: 'Product name...', price: 'Price (TL)', weight: 'Weight',
+    expenses: 'Expenses (%)', date: 'Date', addBtn: 'Add Transaction',
+    recentTransactions: 'Recent Transactions', noTransactions: 'No transactions recorded',
+    team3: 'Team 3', partyShares: 'Party Shares (%)',
+    addWage: 'Add Team 3 Daily Wage', productNameLabel: 'Product Name',
+    daysCount: 'Days Count', pricePerDay: 'Price Per Day (TL)', notes: 'Notes',
+    notesPlaceholder: 'Optional...', addWageBtn: 'Add Wage', exportReport: 'Export Report',
+    wageRecord: 'Wage Records', noWages: 'No wages recorded', perDay: 'days',
+    addToPartner: 'Add to ORTAK Share', addToPartnerHint: 'Add amount to ORTAK share instead of employer',
+    recordPayment: 'Record Transaction', amount: 'Amount (TL)', paymentMethod: 'Payment Method',
+    cash: 'Cash', bank: 'Bank', recordBtn: 'Record', paymentRecord: 'Transaction Records',
+    noPayments: 'No transactions recorded', income: 'Income', expense: 'Expense',
+    incomeType: 'Income', expenseType: 'Expense', historyTitle: 'Activity History',
+    saleProcess: 'Sale', team3Wage: 'Team 3 Wage', paymentReceived: 'Payment Received',
+    paymentSpent: 'Payment Spent', noNotes: 'No notes', emptyHistory: 'History is empty',
+    deleteTitle: 'Confirm Delete', deleteMessage: 'Are you sure you want to delete this item? This action cannot be undone.',
+    confirmDelete: 'Delete', cancel: 'Cancel',
+    deleteTransactionTitle: 'Delete Transaction', deleteTransactionMsg: 'Are you sure you want to delete this transaction? This action cannot be undone.',
+    deleteWageTitle: 'Delete Wage', deleteWageMsg: 'Are you sure you want to delete this wage? This action cannot be undone.',
+    deletePaymentTitle: 'Delete Transaction', deletePaymentMsg: 'Are you sure you want to delete this transaction? This action cannot be undone.',
+    language: 'Language',
+    partnerLabel: 'ORTAK',
+    noDiscount: 'No Discount',
+    employer: 'Employer',
+    partner: 'ORTAK',
+    selectAll: 'Select All',
+    deselectAll: 'Deselect All',
+    commission: 'Commission',
+    commissionLabel: 'Commission Share',
+    commissionHint: 'Commission deducted first, remainder split between ORTAK and employer',
+    remaining: 'Remaining',
+    deductionDirection: 'Deduction Direction',
+    loginTitle: 'Login',
+    loginSubtitle: 'Smart Agricultural Accounting System',
+    username: 'Username',
+    password: 'Password',
+    loginButton: 'Login',
+    dataSafe: 'All data is stored securely',
+    errorEmptyFields: 'Please enter username and password',
+    errorWrongCredentials: 'Invalid username or password',
+    errorDeviceMismatch: 'This account is linked to another device. Please contact the owner to unlock.',
+    adminTab: 'Admin',
+    owner: 'Owner',
+    logout: 'Logout',
+    usernameExists: 'Username already exists',
+    passwordChanged: 'Password changed successfully',
+    usernameForLogin: 'Username (for login)',
+    newPassword: 'New password',
+    changePassword: 'Change Password',
+    addUser: 'Add User',
+    deleteUser: 'Delete User Permanently',
+    freezeAccount: 'Freeze Account',
+    unfreezeAccount: 'Unfreeze Account',
+    commissionPercent: 'Commission %',
+    commissionDeducted: 'Commission deducted first, remainder is split',
+    dashboardReportTitle: 'Dashboard Report',
+    totalRevenueLabel: 'Total Revenue:',
+    commissionShareLabel: 'Commission:',
+    ortaqShareLabel: 'ORTAK Share:',
+    employerSharePdfLabel: 'Employer Share:',
+    totalWagesLabel: 'Total Wages:',
+    wagesOrtaqLabel: 'Wages (ORTAK):',
+    wagesEmployerLabel: 'Wages (Employer):',
+    netProfitEmployer: 'Net Profit (Employer):',
+    totalPaymentsLabel: 'Total Payments:',
+    totalExpensesLabel: 'Total Expenses:',
+    ortaqShareNet: 'ORTAK Share (Net):',
+    employerShareNet: 'Employer Share (Net):',
+    wagesDeductedFromPartner: 'Deducted from ORTAK (Wages):',
+    wagesDeductedFromEmployer: 'Deducted from Employer (Wages):',
+    wagesAddedToPartner: 'Added to ORTAK (Wages):',
+    wagesAddedToEmployer: 'Added to Employer (Wages):',
+    paymentsDeductedFromPartner: 'Deducted from ORTAK (Expense):',
+    paymentsDeductedFromEmployer: 'Deducted from Employer (Expense):',
+    incomePaymentsDeductedFromPartner: 'Deducted from ORTAK (Income):',
+    incomePaymentsDeductedFromEmployer: 'Deducted from Employer (Income):',
+    confirmActionMessage: 'Are you sure about this action?',
+    activeUsers: 'Active Users',
+    frozenUsers: 'Frozen Users',
+    usersList: 'Users List',
+    fullName: 'Full Name',
+    unlockDevice: 'Unlock Device',
+    lockedTo: 'Locked to:',
+    unknownDevice: 'Unknown device',
+    unlockConfirmMsg: 'User will be able to login from any device on next login.',
+    confirmUnlock: 'Confirm Unlock',
+    deviceUnlocked: 'Device lock removed',
+    systemName: 'Smart Agricultural Accounting System',
+    authorName: 'Firas Hassan',
+    treatmentType: 'Treatment Type',
+    treatmentTypePlaceholder: 'e.g. Fertilizer, Pesticide...',
+    sprayName: 'Spray Name',
+    sprayNamePlaceholder: 'Spray name...',
+    totalIncomePayments: 'Total Income',
+    totalExpensePayments: 'Total Expense',
+    wagesCount: 'Wages Count',
+    selectIndividual: 'Select Individual',
+    printBtn: 'Print',
+  },
+  tr: {
+    appName: 'ORTAK', install: 'Kur', navHome: 'Ana Sayfa', navOrtaq: 'ORTAK',
+    navWages: 'Yevmiye', navPayments: 'Odemeler', navHistory: 'Gecmis',
+    navActivities: 'Aktiviteler', navTreatments: 'Tedaviler', dashboardTitle: 'Kontrol Paneli',
+    netProfit: 'Net Kar', employerShare: 'Isveren Payi', team3Dues: 'Takim 3 Haki',
+    ortaqSummary: 'ORTAK Ozeti', totalRevenue: 'Toplam Gelir', totalExpenses: 'Toplam Gider',
+    ortaqNet: 'ORTAK Net', employerShareLabel: 'Isveren Payi', team3ShareLabel: 'Takim 3 Payi',
+    wagesSummary: 'Yevmiye Ozeti', team3WagesCount: 'ORTAK Yevmiye Sayisi',
+    totalWages: 'Toplam Yevmiye', totalPayments: 'Toplam Odenen',
+    finalNetProfit: 'Nihai Net Kar', profitSubtitle: 'Isveren Payi - Yevmiye',
+    addTransaction: 'Yeni Islem Ekle', productName: 'Bugun Urun Adi',
+    productNamePlaceholder: 'Urun adi...', price: 'Fiyat (TL)', weight: 'Agirlik',
+    expenses: 'Giderler (%)', date: 'Tarih', addBtn: 'Islem Ekle',
+    recentTransactions: 'Son Islemler', noTransactions: 'Henuz islem yok',
+    team3: 'Takim 3', partyShares: 'Taraf Oranlari (%)',
+    addWage: 'Takim 3 Yevmiye Ekle', productNameLabel: 'Urun Adi',
+    daysCount: 'Gun Sayisi', pricePerDay: 'Gunluk Ucret (TL)', notes: 'Notlar',
+    notesPlaceholder: 'Isteg Bagli...', addWageBtn: 'Yevmiye Ekle', exportReport: 'Rapor Disa Aktar',
+    wageRecord: 'Yevmiye Kayitlari', noWages: 'Henuz yevmiye yok', perDay: 'gun',
+    addToPartner: 'ORTAK Payina Ekle', addToPartnerHint: 'Tutari isveren yerine ORTAK payina ekle',
+    recordPayment: 'Islem Kaydet', amount: 'Tutar (TL)', paymentMethod: 'Odeme Yontemi',
+    cash: 'Nakit', bank: 'Banka', recordBtn: 'Kaydet', paymentRecord: 'Islem Kayitlari',
+    noPayments: 'Henuz islem yok', income: 'Gelir', expense: 'Gider',
+    incomeType: 'Gelir', expenseType: 'Gider', historyTitle: 'Islem Gecmisi',
+    saleProcess: 'Satis Islemi', team3Wage: 'Takim 3 Yevmiyesi', paymentReceived: 'Odeme Alindi',
+    paymentSpent: 'Odeme Yapildi', noNotes: 'Not yok', emptyHistory: 'Gecmis bos',
+    deleteTitle: 'Silme Onayi', deleteMessage: 'Bu ogeyi silmek istediginize emin misiniz? Bu islem geri alinamaz.',
+    confirmDelete: 'Sil', cancel: 'Iptal',
+    deleteTransactionTitle: 'Islemi Sil', deleteTransactionMsg: 'Bu islemi silmek istediginize emin misiniz? Bu islem geri alinamaz.',
+    deleteWageTitle: 'Yevmiyeyi Sil', deleteWageMsg: 'Bu yevmiyeyi silmek istediginize emin misiniz? Bu islem geri alinamaz.',
+    deletePaymentTitle: 'Islemi Sil', deletePaymentMsg: 'Bu islemi silmek istediginize emin misiniz? Bu islem geri alinamaz.',
+    language: 'Dil',
+    partnerLabel: 'ORTAK',
+    noDiscount: 'Indirimsiz',
+    employer: 'Isveren',
+    partner: 'ORTAK',
+    selectAll: 'Hepsini Sec',
+    deselectAll: 'Secimi Kaldir',
+    commission: 'Komisyon',
+    commissionLabel: 'Komisyon Payi',
+    commissionHint: 'Komisyon once kesilir, kalan ORTAK ile isveren arasinda paylasilir',
+    remaining: 'Kalan',
+    deductionDirection: 'Kesim Yonu',
+    loginTitle: 'Giris Yap',
+    loginSubtitle: 'Akilli Tarimsal Muhasebe Sistemi',
+    username: 'Kullanici Adi',
+    password: 'Sifre',
+    loginButton: 'Giris',
+    dataSafe: 'Tum veriler guvenle saklanir',
+    errorEmptyFields: 'Lutfen kullanici adi ve sifre girin',
+    errorWrongCredentials: 'Gecersiz kullanici adi veya sifre',
+    errorDeviceMismatch: 'Bu hesap baska bir cihaza baglidir. Lutfen kilidi acmak icin sahibiyle iletisime gecin.',
+    adminTab: 'Yonetim',
+    owner: 'Sahip',
+    logout: 'Cikis',
+    usernameExists: 'Bu kullanici adi zaten var',
+    passwordChanged: 'Sifre basariyla degistirildi',
+    usernameForLogin: 'Kullanici Adi (giris icin)',
+    newPassword: 'Yeni sifre',
+    changePassword: 'Sifre Degistir',
+    addUser: 'Kullanici Ekle',
+    deleteUser: 'Kullaniciyi Kalici Olarak Sil',
+    freezeAccount: 'Hesabi Dondur',
+    unfreezeAccount: 'Dondurmayi Kaldir',
+    commissionPercent: 'Komisyon %',
+    commissionDeducted: 'Komisyon once kesilir, kalan paylasilir',
+    dashboardReportTitle: 'Kontrol Paneli Raporu',
+    totalRevenueLabel: 'Toplam Gelir:',
+    commissionShareLabel: 'Komisyon:',
+    ortaqShareLabel: 'ORTAK Payi:',
+    employerSharePdfLabel: 'Isveren Payi:',
+    totalWagesLabel: 'Toplam Yevmiye:',
+    wagesOrtaqLabel: 'Yevmiye (ORTAK):',
+    wagesEmployerLabel: 'Yevmiye (Isveren):',
+    netProfitEmployer: 'Net Kar (Isveren):',
+    totalPaymentsLabel: 'Toplam Odeme:',
+    totalExpensesLabel: 'Toplam Gider:',
+    ortaqShareNet: 'ORTAK Payi (Net):',
+    employerShareNet: 'Isveren Payi (Net):',
+    wagesDeductedFromPartner: 'ORTAK\'tan Kesilen (Yevmiye):',
+    wagesDeductedFromEmployer: 'Isverenden Kesilen (Yevmiye):',
+    wagesAddedToPartner: 'ORTAK\'a Eklenen (Yevmiye):',
+    wagesAddedToEmployer: 'Isverene Eklenen (Yevmiye):',
+    paymentsDeductedFromPartner: 'ORTAK\'tan Kesilen (Gider):',
+    paymentsDeductedFromEmployer: 'Isverenden Kesilen (Gider):',
+    incomePaymentsDeductedFromPartner: 'ORTAK\'tan Kesilen (Gelir):',
+    incomePaymentsDeductedFromEmployer: 'Isverenden Kesilen (Gelir):',
+    confirmActionMessage: 'Bu islemden emin misiniz?',
+    activeUsers: 'Aktif Kullanicilar',
+    frozenUsers: 'Dondurulmus Kullanicilar',
+    usersList: 'Kullanici Listesi',
+    fullName: 'Ad Soyad',
+    unlockDevice: 'Cihazi Ac',
+    lockedTo: 'Kilitli:',
+    unknownDevice: 'Bilinmeyen cihaz',
+    unlockConfirmMsg: 'Kullanici bir sonraki giriste herhangi bir cihazdan giris yapabilecek.',
+    confirmUnlock: 'Kilidi Ac',
+    deviceUnlocked: 'Cihaz kilidi kaldirildi',
+    systemName: 'Akilli Tarimsal Muhasebe Sistemi',
+    authorName: 'Firas Hassan',
+    treatmentType: 'Tedavi Turu',
+    treatmentTypePlaceholder: 'Ornegin: Gubre, Ilac...',
+    sprayName: 'Ilac / Sprey Adi',
+    sprayNamePlaceholder: 'Malzeme adi...',
+    totalIncomePayments: 'Toplam Gelir',
+    totalExpensePayments: 'Toplam Gider',
+    wagesCount: 'Yevmiye Sayisi',
+    selectIndividual: 'Tek Sec',
+    printBtn: 'Yazdir',
+  },
+};
+
+export const getTranslation = (lang: Language, key: keyof Translations): string => {
+  return translations[lang][key] || translations['en'][key] || key;
+};
+
+
+
+1️⃣3️⃣ src/utils/pdfExport.ts
+import jsPDF from 'jspdf';
+import 'jspdf-autotable';
+import { DailyWage, Transaction, Payment } from '../types/accounting';
+
+interface AutoTableOptions {
+  head: string[][];
+  body: string[][];
+  styles?: Record<string, unknown>;
+  headStyles?: Record<string, unknown>;
+  alternateRowStyles?: Record<string, unknown>;
+  columnStyles?: Record<string, unknown>;
+  startY?: number;
+}
+
+declare module 'jspdf' {
+  interface jsPDF {
+    autoTable: (options: AutoTableOptions) => jsPDF;
+    lastAutoTable: { finalY: number; };
+  }
+}
+
+export function generateWagesPDF(wages: DailyWage[], lang: string = 'ar'): void {
+  const doc = new jsPDF();
+  const isRTL = lang === 'ar';
+  const isTR = lang === 'tr';
+  doc.setFont('helvetica');
+  const title = isRTL ? 'تقرير اليوميات' : isTR ? 'Yevmiye Raporu' : 'Wages Report';
+  doc.setFontSize(20);
+  doc.text(title, 14, 22);
+  const dateStr = new Date().toLocaleDateString('en-US');
+  doc.setFontSize(10);
+  doc.text(dateStr, 14, 30);
+  const totalWages = wages.reduce((acc, w) => acc + w.total, 0);
+  const partnerWages = wages.filter(w => w.payer === 'partner').reduce((acc, w) => acc + w.total, 0);
+  const employerWages = wages.filter(w => w.payer === 'employer').reduce((acc, w) => acc + w.total, 0);
+  
+  const summaryY = 40;
+  doc.setFontSize(11);
+  const totalLabel = isRTL ? 'الإجمالي:' : isTR ? 'Toplam:' : 'Total:';
+  doc.text(`${totalLabel} ${totalWages.toLocaleString('en-US')} TL`, 14, summaryY);
+  const partnerLabel = isRTL ? 'لحساب ORTAK:' : isTR ? 'ORTAK icin:' : 'For ORTAK:';
+  doc.text(`${partnerLabel} ${partnerWages.toLocaleString('en-US')} TL`, 14, summaryY + 7);
+  const employerLabel = isRTL ? 'لحساب صاحب العمل:' : isTR ? 'Isveren icin:' : 'For Employer:';
+  doc.text(`${employerLabel} ${employerWages.toLocaleString('en-US')} TL`, 14, summaryY + 14);
+
+  const headers = isRTL 
+    ? ['التاريخ', 'المنتج', 'الأيام', 'السعر', 'الإجمالي', 'الجهة', 'ملاحظات']
+    : isTR
+    ? ['Tarih', 'Urun', 'Gun', 'Ucret', 'Toplam', 'Taraf', 'Notlar']
+    : ['Date', 'Product', 'Days', 'Price', 'Total', 'Payer', 'Notes'];
+    
+  const rows = wages.map(w => [
+    w.date, w.productName, w.daysCount.toString(),
+    `${w.pricePerDay.toLocaleString('en-US')} TL`, `${w.total.toLocaleString('en-US')} TL`,
+    w.payer === 'partner' ? 'ORTAK' : w.payer === 'employer' ? (isRTL ? 'صاحب العمل' : isTR ? 'İşveren' : 'Employer') : '-',
+    w.note || '-'
+  ]);
+  
+  doc.autoTable({
+    head: [headers], body: rows, startY: summaryY + 20,
+    styles: { fontSize: 9, cellPadding: 3 },
+  });
+  doc.save(`wages_report_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+export function generateTransactionsPDF(transactions: Transaction[], lang: string = 'ar'): void {
+  const doc = new jsPDF();
+  const isRTL = lang === 'ar';
+  const isTR = lang === 'tr';
+  doc.setFont('helvetica');
+  const title = isRTL ? 'تقرير اورطاق' : isTR ? 'Ortak Raporu' : 'Ortak Report';
+  doc.setFontSize(20);
+  doc.text(title, 14, 22);
+  const headers = isRTL
+    ? ['التاريخ', 'المنتج', 'السعر', 'الوزن', 'الإجمالي', 'كمسون', 'ORTAK', 'صاحب العمل']
+    : isTR
+    ? ['Tarih', 'Urun', 'Fiyat', 'Agirlik', 'Toplam', 'Komisyon', 'ORTAK', 'Isveren']
+    : ['Date', 'Product', 'Price', 'Weight', 'Total', 'Commission', 'ORTAK', 'Employer'];
+    
+  const rows = transactions.map(tr => [
+    tr.date, tr.productName, `${tr.price} TL`, tr.weight.toString(),
+    `${tr.totalRevenue.toLocaleString('en-US')} TL`, `${tr.commissionShare.toLocaleString('en-US')} TL`,
+    `${tr.partnerShare.toLocaleString('en-US')} TL`, `${tr.employerShare.toLocaleString('en-US')} TL`
+  ]);
+  
+  doc.autoTable({
+    head: [headers], body: rows, startY: 30,
+    styles: { fontSize: 8, cellPadding: 2 },
+  });
+  doc.save(`transactions_report_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+export function generateDashboardPDF(transactions: Transaction[], dailyWages: DailyWage[], payments: Payment[], lang: string = 'ar'): void {
+  const doc = new jsPDF();
+  const isRTL = lang === 'ar';
+  const isTR = lang === 'tr';
+  doc.setFont('helvetica');
+  doc.setFontSize(20);
+  doc.text(isRTL ? 'تقرير لوحة التحكم' : isTR ? 'Kontrol Paneli Raporu' : 'Dashboard Report', 14, 22);
+  
+  const totalRevenue = transactions.reduce((acc, t) => acc + t.totalRevenue, 0);
+  const totalEmployer = transactions.reduce((acc, t) => acc + t.employerShare, 0);
+  const totalCommission = transactions.reduce((acc, t) => acc + t.commissionShare, 0);
+  const totalPartner = transactions.reduce((acc, t) => acc + t.partnerShare, 0);
+  
+  const totalWages = dailyWages.reduce((acc, w) => acc + w.total, 0);
+  const partnerWages = dailyWages.filter(w => w.payer === 'partner').reduce((acc, w) => acc + w.total, 0);
+  const employerWages = dailyWages.filter(w => w.payer === 'employer').reduce((acc, w) => acc + w.total, 0);
+  
+  const totalIncome = payments.filter(p => p.type === 'income').reduce((acc, p) => acc + p.amount, 0);
+  const totalExpense = payments.filter(p => p.type === 'expense').reduce((acc, p) => acc + p.amount, 0);
+  const employerPayments = payments.filter(p => p.type === 'expense' && p.payer === 'employer').reduce((acc, p) => acc + p.amount, 0);
+  const partnerPayments = payments.filter(p => p.type === 'expense' && p.payer === 'partner').reduce((acc, p) => acc + p.amount, 0);
+  const employerIncomePayments = payments.filter(p => p.type === 'income' && p.payer === 'employer').reduce((acc, p) => acc + p.amount, 0);
+  const partnerIncomePayments = payments.filter(p => p.type === 'income' && p.payer === 'partner').reduce((acc, p) => acc + p.amount, 0);
+  
+  let y = 40;
+  const addLine = (label: string, value: string) => {
+    doc.setFontSize(11);
+    doc.text(label, 14, y);
+    doc.text(value, 120, y);
+    y += 8;
+  };
+  
+  addLine(isRTL ? 'إجمالي الإيرادات:' : isTR ? 'Toplam Gelir:' : 'Total Revenue:', `${totalRevenue.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'حصة الكمسون:' : isTR ? 'Komisyon Payı:' : 'Commission:', `${totalCommission.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'حصة ORTAK:' : isTR ? 'ORTAK Payı:' : 'ORTAK Share:', `${totalPartner.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'حصة صاحب العمل:' : isTR ? 'İşveren Payı:' : 'Employer Share:', `${totalEmployer.toLocaleString('en-US')} TL`);
+  y += 5;
+  addLine(isRTL ? 'إجمالي اليوميات:' : isTR ? 'Toplam Yevmiye:' : 'Total Wages:', `${totalWages.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'يوميات على ORTAK:' : isTR ? 'Yevmiye (ORTAK):' : 'Wages (ORTAK):', `${partnerWages.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'يوميات على صاحب العمل:' : isTR ? 'Yevmiye (İşveren):' : 'Wages (Employer):', `${employerWages.toLocaleString('en-US')} TL`);
+  y += 5;
+  addLine(isRTL ? 'خصم من ORTAK (صرف):' : isTR ? 'Ödeme (ORTAK):' : 'Deducted from ORTAK (Expense):', `${partnerPayments.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'خصم من صاحب العمل (صرف):' : isTR ? 'Ödeme (İşveren):' : 'Deducted from Employer (Expense):', `${employerPayments.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'خصم من ORTAK (استلام):' : isTR ? 'Gelir (ORTAK):' : 'Deducted from ORTAK (Income):', `${partnerIncomePayments.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'خصم من صاحب العمل (استلام):' : isTR ? 'Gelir (İşveren):' : 'Deducted from Employer (Income):', `${employerIncomePayments.toLocaleString('en-US')} TL`);
+  y += 5;
+  addLine(isRTL ? 'صافي الربح (صاحب العمل):' : isTR ? 'Net Kâr (İşveren):' : 'Net Profit (Employer):', `${(totalEmployer + employerWages - employerPayments - employerIncomePayments).toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'صافي حصة ORTAK:' : isTR ? 'Net ORTAK:' : 'Net ORTAK:', `${(totalPartner + partnerWages - partnerPayments - partnerIncomePayments).toLocaleString('en-US')} TL`);
+  y += 10;
+  addLine(isRTL ? 'إجمالي الدفعات:' : isTR ? 'Toplam Ödeme:' : 'Total Payments:', `${totalIncome.toLocaleString('en-US')} TL`);
+  addLine(isRTL ? 'إجمالي المصروفات:' : isTR ? 'Toplam Gider:' : 'Total Expenses:', `${totalExpense.toLocaleString('en-US')} TL`);
+  
+  doc.save(`dashboard_report_${new Date().toISOString().split('T')[0]}.pdf`);
+}
+
+
+
+1️⃣4️⃣ src/components/ui/ConfirmDialog.tsx
+import React from 'react';
+import { AlertTriangle, X } from 'lucide-react';
+import { useLanguageStore } from '../../store/useLanguageStore';
+
+interface ConfirmDialogProps {
+  isOpen: boolean;
+  title: string;
+  message: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ isOpen, title, message, onConfirm, onCancel }) => {
+  const { t, language } = useLanguageStore();
+  const isRTL = language === 'ar';
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" dir={isRTL ? 'rtl' : 'ltr'}>
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onCancel} />
+      <div className="relative bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-10 h-10 bg-red-50 rounded-full flex items-center justify-center">
+              <AlertTriangle className="w-5 h-5 text-red-500" />
+            </div>
+            <h3 className="text-lg font-bold text-gray-800">{title}</h3>
+          </div>
+          <button onClick={onCancel} className="p-1 text-gray-400 active:text-gray-600"><X className="w-5 h-5" /></button>
+        </div>
+        <p className="text-sm text-gray-600 leading-relaxed">{message}</p>
+        <div className="flex gap-3 mt-4">
+          <button onClick={onCancel} className="flex-1 py-3 rounded-2xl border border-gray-200 text-gray-600 font-medium active:bg-gray-50 transition-colors">{t('cancel')}</button>
+          <button onClick={onConfirm} className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-bold active:bg-red-600 transition-colors">{t('confirmDelete')}</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ConfirmDialog;
+
+
+
+1️⃣5️⃣ src/components/ui/LanguageSwitcher.tsx
+import React, { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useLanguageStore } from '../../store/useLanguageStore';
+import { Language } from '../../utils/translations';
+
+const languages: { code: Language; label: string; flag: string }[] = [
+  { code: 'ar', label: 'العربية', flag: '🇸🇦' },
+  { code: 'en', label: 'English', flag: '🇬🇧' },
+  { code: 'tr', label: 'Türkçe', flag: '🇹🇷' },
+];
+
+const LanguageSwitcher: React.FC = () => {
+  const { language, setLanguage } = useLanguageStore();
+  const [isOpen, setIsOpen] = useState(false);
+  const currentLang = languages.find(l => l.code === language) || languages[0];
+
+  return (
+    <div className="relative">
+      <button onClick={() => setIsOpen(!isOpen)} className="flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-2xl text-sm font-medium active:scale-95 transition-all">
+        <span className="text-base">{currentLang.flag}</span>
+        <ChevronDown className={`w-3 h-3 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      {isOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
+          <div className="absolute left-0 top-full mt-2 bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden z-50 min-w-[140px]">
+            {languages.map((lang) => (
+              <button key={lang.code} onClick={() => { setLanguage(lang.code); setIsOpen(false); }} className={`w-full flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors ${language === lang.code ? 'bg-green-50 text-green-600' : 'text-gray-700 hover:bg-gray-50'}`}>
+                <span className="text-base">{lang.flag}</span>
+                <span>{lang.label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default LanguageSwitcher;
+
+
+
+1️⃣6️⃣ src/App.tsx
+import React, { useState, useEffect } from 'react';
+import Dashboard from './components/accounting/Dashboard';
+import TransactionForm from './components/accounting/TransactionForm';
+import DailyWageForm from './components/accounting/DailyWageForm';
+import PaymentForm from './components/accounting/PaymentForm';
+import HistoryLog from './components/accounting/HistoryLog';
+import DailyActivityForm from './components/accounting/DailyActivityForm';
+import TreatmentForm from './components/accounting/TreatmentForm';
+import AdminPanel from './components/accounting/AdminPanel';
+import AuthScreen from './components/accounting/AuthScreen';
+import LanguageSwitcher from './components/ui/LanguageSwitcher';
+import { LayoutDashboard, Receipt, CalendarDays, CreditCard, History, ClipboardList, Syringe, Shield, LogOut, Download, Leaf } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useLanguageStore } from './store/useLanguageStore';
+import { useAuthStore } from './store/useAuthStore';
+import { useAccountingStore } from './store/useAccountingStore';
+
+function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [showInstallBanner, setShowInstallBanner] = useState(false);
+  const [dbError, setDbError] = useState(false);
+  const { language, t } = useLanguageStore();
+  const { isLoggedIn, currentUser, logout, fetchUsers } = useAuthStore();
+  const { fetchData } = useAccountingStore();
+  const isOwner = useAuthStore((state) => state.isOwner());
+  const isRTL = language === 'ar';
+
+  useEffect(() => {
+    const init = async () => {
+      try {
+        await fetchUsers();
+      } catch (e) {
+        console.warn('Supabase not available, using local mode');
+        setDbError(true);
+      }
+    };
+    init();
+  }, []);
+
+  useEffect(() => {
+    if (isLoggedIn && currentUser) {
+      const users = useAuthStore.getState().users;
+      const userStillActive = users.find(u => u.id === currentUser.id && u.isActive);
+      if (!userStillActive) {
+        logout();
+      }
+    }
+  }, [isLoggedIn, currentUser]);
+
+  useEffect(() => {
+    if (isLoggedIn) {
+      fetchData().catch(() => setDbError(true));
+    }
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    const handler = (e: any) => { e.preventDefault(); setDeferredPrompt(e); setShowInstallBanner(true); };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dir = isRTL ? 'rtl' : 'ltr';
+    document.documentElement.lang = language;
+  }, [language, isRTL]);
+
+  const handleInstall = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') setShowInstallBanner(false);
+      setDeferredPrompt(null);
+    }
+  };
+
+  if (!isLoggedIn) return <AuthScreen />;
+
+  const tabs = [
+    { id: 'dashboard', label: t('navHome'), icon: <LayoutDashboard className="w-5 h-5" />, component: <Dashboard /> },
+    { id: 'transactions', label: t('navOrtaq'), icon: <Receipt className="w-5 h-5" />, component: <TransactionForm /> },
+    { id: 'wages', label: t('navWages'), icon: <CalendarDays className="w-5 h-5" />, component: <DailyWageForm /> },
+    { id: 'payments', label: t('navPayments'), icon: <CreditCard className="w-5 h-5" />, component: <PaymentForm /> },
+    { id: 'activities', label: t('navActivities'), icon: <ClipboardList className="w-5 h-5" />, component: <DailyActivityForm /> },
+    { id: 'treatments', label: t('navTreatments'), icon: <Syringe className="w-5 h-5" />, component: <TreatmentForm /> },
+    { id: 'history', label: t('navHistory'), icon: <History className="w-5 h-5" />, component: <HistoryLog /> },
+    ...(isOwner ? [{ id: 'admin', label: t('adminTab'), icon: <Shield className="w-5 h-5" />, component: <AdminPanel /> }] : []),
+  ];
+
+  return (
+    <div className={`w-full h-dvh bg-gray-50 font-sans ${isRTL ? 'text-right' : 'text-left'}`} dir={isRTL ? 'rtl' : 'ltr'}>
+      {dbError && (
+        <div className="bg-yellow-50 border-b border-yellow-200 px-4 py-2 text-center">
+          <p className="text-xs text-yellow-700 font-bold">
+            {isRTL ? '⚠️ قاعدة البيانات غير متصلة - البيانات محفوظة محلياً فقط' : '⚠️ Database not connected - Data stored locally only'}
+          </p>
+        </div>
+      )}
+      <main className="w-full h-full relative flex flex-col">
+        <header className="bg-white border-b border-gray-100 px-4 py-3 flex justify-between items-center sticky top-0 z-10">
+          <div className="flex items-center gap-2">
+            <Leaf className="w-5 h-5 text-green-600" />
+            <h1 className="text-xl font-bold text-green-700">{t('appName')}</h1>
+            {isOwner && <span className="bg-green-100 text-green-700 text-[9px] font-bold px-2 py-0.5 rounded-full">{t('owner')}</span>}
+          </div>
+          <div className="flex items-center gap-2">
+            {showInstallBanner && (
+              <button onClick={handleInstall} className="flex items-center gap-1 bg-green-50 text-green-600 px-3 py-1.5 rounded-full text-xs font-bold active:bg-green-100 transition-colors">
+                <Download className="w-4 h-4" /> {t('install')}
+              </button>
+            )}
+            <LanguageSwitcher />
+            <button onClick={logout} className="p-2 text-gray-400 active:text-red-500 transition-colors" title={t('logout')}>
+              <LogOut className="w-5 h-5" />
+            </button>
+          </div>
+        </header>
+        <div className="flex-1 overflow-y-auto pb-28" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+          <AnimatePresence mode="wait">
+            <motion.div key={activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }}>
+              {tabs.find(t => t.id === activeTab)?.component}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+        <nav className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-lg border-t border-gray-100 px-2 py-3 flex justify-around items-center z-20 shadow-[0_-4px_10px_rgba(0,0,0,0.05)]" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}>
+          {tabs.map((tab) => (
+            <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex flex-col items-center gap-1.5 px-2 py-1 rounded-2xl transition-all duration-200 ${activeTab === tab.id ? 'text-green-600 bg-green-50 scale-110' : tab.id === 'admin' ? 'text-indigo-400' : 'text-gray-400'}`}>
+              {tab.icon}
+              <span className="text-[10px] font-bold">{tab.label}</span>
+            </button>
+          ))}
+        </nav>
+      </main>
+    </div>
+  );
+}
+
+export default App;
+
+
+
+1️⃣7️⃣ src/components/accounting/Dashboard.tsx
+import React from 'react';
+import { useAccountingStore } from '../../store/useAccountingStore';
+import { useLanguageStore } from '../../store/useLanguageStore';
+import { TrendingUp, Users, ArrowDownCircle, ArrowUpCircle, FileText, Printer, Leaf } from 'lucide-react';
+import { formatTL, formatNumber } from '../../utils/format';
+import { generateDashboardPDF } from '../../utils/pdfExport';
+import { useAuthStore } from '../../store/useAuthStore';
+
+const Dashboard: React.FC = () => {
+  const { transactions,
